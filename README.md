@@ -104,7 +104,8 @@ Excel-файл по корпоративному шаблону, автомат�
 ## Демо
 
 - Пример результата: [example_sipoc_aradok.xlsx](example_sipoc_aradok.xlsx)
-- Видео-демо: [Смотреть запись (MP4)](https://github.com/user-attachments/assets/c0a64085-0137-4664-8aa9-87573724bdf1)
+- Видео-демо:
+https://github.com/user-attachments/assets/c0a64085-0137-4664-8aa9-87573724bdf1
 
 ## Дорожная карта
 
