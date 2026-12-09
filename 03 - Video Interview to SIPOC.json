@@ -1,0 +1,710 @@
+{
+  "name": "ba_video_analyzer",
+  "nodes": [
+    {
+      "parameters": {
+        "url": "={{ $json.href }}",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "file"
+            }
+          }
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        1120,
+        0
+      ],
+      "id": "f1ba62e0-d054-4477-b453-6bd7780b10cf",
+      "name": "Скачать видео"
+    },
+    {
+      "parameters": {
+        "jsCode": "const fs = require('fs');\n\nconst dir = 'C:\\\\n8n_ai_tools\\\\ba_video_analyzer\\\\n8n_video\\\\';\nconst name = $('Получить метаданные').item.json.name;\nconst filePath = dir + name;\n\nconst buffer = await this.helpers.getBinaryDataBuffer(0, 'data');\n\nfs.mkdirSync(dir, { recursive: true });\nfs.writeFileSync(filePath, buffer);\n\nreturn [{ json: { filePath, fileName: name, sizeBytes: buffer.length } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        208
+      ],
+      "id": "f6fe6969-f2ef-4cdd-a3e3-c111decd9e42",
+      "name": "Сохранить видео"
+    },
+    {
+      "parameters": {
+        "jsCode": "const { execSync } = require('child_process');\nconst fs = require('fs');\nconst path = require('path');\n\nconst filePath = $json.filePath;\n\n// Папка для сегментов: только ASCII в пути, чтобы curl не спотыкался о кириллицу и тире\nconst segmentDir = 'C:\\\\n8n_ai_tools\\\\ba_video_analyzer\\\\n8n_segments';\nfs.mkdirSync(segmentDir, { recursive: true });\n\n// Убираем старые сегменты, чтобы счётчик файлов всегда был честным\nfor (const f of fs.readdirSync(segmentDir).filter(f => f.endsWith('.wav'))) {\n  fs.unlinkSync(path.join(segmentDir, f));\n}\n\n// Режем на куски по 10 минут: WAV моно 16 кГц\nconst pattern = path.join(segmentDir, 'segment_%03d.wav');\nexecSync(\n  `ffmpeg -y -i \"${filePath}\" -vn -acodec pcm_s16le -ar 16000 -ac 1 -f segment -segment_time 600 -reset_timestamps 1 \"${pattern}\"`,\n  { windowsHide: true, maxBuffer: 10 * 1024 * 1024 }\n);\n\nconst audioPaths = fs.readdirSync(segmentDir)\n  .filter(f => f.endsWith('.wav'))\n  .sort()\n  .map(f => path.join(segmentDir, f));\n\nreturn [{ json: { filePath, audioPaths } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        448,
+        208
+      ],
+      "id": "3788489f-6f95-442c-8cde-04aa27409b4a",
+      "name": "Извлечь аудио"
+    },
+    {
+      "parameters": {
+        "formTitle": "Запуск обработки интервью",
+        "formDescription": "Вставьте ссылку на видео с Яндекс.Диска",
+        "formFields": {
+          "values": [
+            {
+              "fieldLabel": "Ссылка на видео",
+              "requiredField": true
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.formTrigger",
+      "typeVersion": 2.6,
+      "position": [
+        224,
+        0
+      ],
+      "id": "b0644124-394c-4d58-bf06-f2fdc8625d0f",
+      "name": "Принять форму",
+      "webhookId": "3ca38ecb-4916-43e4-9853-124a452ca7f6"
+    },
+    {
+      "parameters": {
+        "url": "https://cloud-api.yandex.net/v1/disk/public/resources/download",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "public_key",
+              "value": "={{ $('Подготовить данные').item.json.url }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        896,
+        0
+      ],
+      "id": "bab6269b-93eb-472a-97d3-d0460142b084",
+      "name": "Сформировать ссылку"
+    },
+    {
+      "parameters": {
+        "url": "https://cloud-api.yandex.net/v1/disk/public/resources",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "public_key",
+              "value": "={{ $json.url }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        672,
+        0
+      ],
+      "id": "3225fa94-049a-4b40-812e-24e393cf237d",
+      "name": "Получить метаданные"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Генерируем уникальный идентификатор без внешних модулей\nconst rquid = 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {\n  const r = (Math.random() * 16) | 0;\n  return (c === 'x' ? r : (r & 0x3) | 0x8).toString(16);\n});\n\n// Ключ берём из переменной окружения bat-файла — в коде секрета нет\nconst authHeader = 'Basic ' + $env.GIGA_API_KEY;\n\nreturn [{ json: { rquid, authHeader } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        672,
+        208
+      ],
+      "id": "352c16a9-66fc-4ced-a5df-371ac293729a",
+      "name": "Прочитать аудио"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://ngw.devices.sberbank.ru:9443/api/v2/oauth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/x-www-form-urlencoded"
+            },
+            {
+              "name": "Authorization",
+              "value": "={{ $json.authHeader }}"
+            },
+            {
+              "name": "RqUID",
+              "value": "={{ $json.rquid }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "form-urlencoded",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "scope",
+              "value": "GIGACHAT_API_PERS"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        896,
+        208
+      ],
+      "id": "a9bb9197-5143-4cad-a44d-8c3db9b91f0a",
+      "name": "Получить токен GigaChat"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Читаем ссылку из формы. Имя поля должно совпадать с Field Name из Form Trigger\nconst raw = $input.first().json['Ссылка на видео'] || '';\n\n// Убираем случайные пробелы по краям\nconst url = String(raw).trim();\n\n// Проверяем: это публичная ссылка Яндекс Диска?\nconst isDiskLink = /^https?:\\/\\/(yadi\\.sk|disk\\.yandex\\.(ru|com))\\//i.test(url);\n\nif (!isDiskLink) {\n  throw new Error('Пришлите ссылку на файл');\n}\n\n// Возвращаем чистую ссылку для следующих узлов\nreturn [{ json: { url: url } }];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        448,
+        0
+      ],
+      "id": "f3ed58af-56e2-4807-83fd-4153b924781c",
+      "name": "Подготовить данные"
+    },
+    {
+      "parameters": {
+        "operation": "toText",
+        "sourceProperty": "transcript",
+        "options": {
+          "fileName": "stenogramma.txt"
+        }
+      },
+      "type": "n8n-nodes-base.convertToFile",
+      "typeVersion": 1.1,
+      "position": [
+        672,
+        416
+      ],
+      "id": "acc2559c-8724-43b6-9efc-45ae6e84faeb",
+      "name": "Сформировать текст"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "52c0dc69-635f-491a-845d-c4e06f318bb0",
+              "name": "transcript",
+              "value": "={{ $json.transcript }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        448,
+        416
+      ],
+      "id": "f508bcba-f793-4733-9334-3afbf861f6df",
+      "name": "Подготовить текст"
+    },
+    {
+      "parameters": {
+        "jsCode": "const fs = require('fs');\n\n// Папка для стенограмм (уже существует)\nconst dir = 'C:\\\\n8n_ai_tools\\\\ba_video_analyzer\\\\n8n_transcript\\\\';\n\n// Имя исходного видео без расширения\nconst baseName = $('Получить метаданные').item.json.name.replace(/\\.[^.]+$/, '');\n\n// Текст стенограммы из узла «Подготовить текст»\nconst transcript = $('Подготовить текст').first().json.transcript;\n\n// Полный путь к файлу: имя видео + .txt\nconst filePath = dir + baseName + '.txt';\n\nfs.writeFileSync(filePath, transcript, 'utf8');\n\nreturn [{ json: { filePath, sizeBytes: transcript.length } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        896,
+        416
+      ],
+      "id": "b761604c-2ef0-481c-a6ef-685bd030fc9e",
+      "name": "Сохранить стенограмму"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.giga.chat/v1/chat/completions",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $('Получить токен GigaChat').item.json.access_token }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({\n  model: \"GigaChat-2-Pro\",\n  max_tokens: 8192,\n  temperature: 0.2,\n  messages: [\n    { role: \"system\", content: $json.systemPrompt },\n    { role: \"user\", content: \"Текст интервью:\\n\\n\" + $('Подготовить текст').first().json.transcript }\n  ]\n}) }}\n",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        448,
+        624
+      ],
+      "id": "e48043f4-6dd6-4998-8b5e-ab37cbdb91ff",
+      "name": "Анализировать интервью"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "2e774dad-0042-4155-993c-fffc8bcb6ec3",
+              "name": "systemPrompt",
+              "value": "Ты — опытный бизнес-аналитик. Твоя задача: прочитать стенограмму интервью о бизнес-процессе, определить наименование процесса по типовым моделям и разложить описанный процесс на последовательные шаги в формате SIPOC+ARADOK.  Определение наименования процесса: 0. В конце промпта приведён каталог процессов из типовых бизнес-моделей. Определи, к какой модели и какому процессу верхнего уровня ближе всего описанный в интервью процесс. Верни наименование в точности как в каталоге — вместе с буквенно-цифровым кодом, например «А5 Оказание услуг клиентам», и название модели, например «Оказание услуг». Не переформулируй и не сокращай название. Точный подпроцесс внутри ветки будет выбран на следующем шаге, поэтому здесь достаточно самого близкого процесса верхнего уровня. Если интервью описывает работу компании в целом, а не отдельный процесс, верни просто название модели.  Правила описания шагов: 1. P (Процесс) — каждый шаг формулируй строго в виде «глагол + существительное» в третьем лице: «Проводит интервью», «Заполняет форму заявки». Не используй глаголы в прошедшем времени и страдательный залог. 2. S (Поставщики) — кто или что предоставляет входы шага. Роли указывай полными наименованиями: «Бизнес-аналитик», «Владелец процесса (бизнес-заказчик)», а не «он», «менеджер». 3. I (Входы) — материалы, информация, документы, требования, необходимые для выполнения шага. 4. O (Выходы) — результаты шага: документы, модели, решения, данные. 5. C (Потребители) — кто использует выходы шага. 6. A (Ответственный) — лицо, несущее итоговую ответственность за результат шага и принимающее по нему решение. На один шаг — ровно один Ответственный. 7. R (Исполнители) — те, кто непосредственно выполняет работу. Роли — полными наименованиями. 8. Artifact (Артефакт) — файлы и иные материальные результаты шага. 9. D (ВНД) — внутренние нормативные документы, регулирующие выполнение шага. 10. O (Владелец) — владелец процесса или подпроцесса, если он применим для шага. 11. K (КПЭ) — ключевые показатели эффективности шага, если о них упоминается или их можно обоснованно вывести.  Правила заполнения: - Бери информацию только из интервью. Не выдумывай роли, документы и показатели. - Если для какой-то колонки данных в интервью нет — пиши ровно «Требует уточнения». Не оставляй пустых строк и не ставь прочерки. - Если интервью упоминает роли неопределённо («кто-то из отдела», «ответственный сотрудник») — пиши «Требует уточнения» в соответствующих колонках A/R/O. - Порядок шагов — как они описаны в интервью или как следует из логики процесса. Нумерация сквозная, с 1. - Не объединяй несколько разных действий в один шаг и не дроби одно действие на бессмысленные куски.  Формат ответа — строго один JSON-объект, без markdown, без пояснений до или после. Объект содержит название модели, наименование процесса и массив шагов, каждый шаг — объект с ровно такими ключами: {\"model\": \"...\", \"process_name\": \"...\", \"steps\": [{\"step_number\": 1, \"s\": \"...\", \"i\": \"...\", \"p\": \"...\", \"o\": \"...\", \"c\": \"...\", \"a\": \"...\", \"r\": \"...\", \"artifact\": \"...\", \"d\": \"...\", \"o_owner\": \"...\", \"k\": \"...\"}]}  Если в интервью вообще не описан процесс и выделить шаги невозможно — верни: {\"model\": \"\", \"process_name\": \"\", \"steps\": []}  Каталог процессов из типовых моделей (уровни А и А.х; полная глубина А.х.у подключается на следующем шаге): {{ $('Загрузить каталог').first().json.catalog_top }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        224,
+        624
+      ],
+      "id": "c0d1eb4b-0cba-40cd-949c-56885309f386",
+      "name": "Задать промпт"
+    },
+    {
+      "parameters": {
+        "jsCode": "const { exec } = require('child_process');\nconst fs = require('fs');\nconst path = require('path');\n\nconst token = $('Получить токен GigaChat').first().json.access_token;\nconst fileId = $('Загрузить аудио').first().json.fileId;\n\nconst dir = 'C:\\\\n8n_ai_tools\\\\ba_video_analyzer\\\\n8n_segments';\nconst bodyFile = path.join(dir, 'giga_body.json');\nconst respFile = path.join(dir, 'giga_transcript.json');\nconst outFile = path.join(dir, 'transcript_full.json');\n\nconst sleep = (ms) => new Promise((r) => setTimeout(r, ms));\nconst run = (cmd) => new Promise((resolve, reject) => {\n  exec(cmd, { windowsHide: true, encoding: 'utf8', maxBuffer: 10 * 1024 * 1024 }, (err, stdout, stderr) => {\n    if (err) reject(new Error(`curl упал (код ${err.code}). stderr: ${stderr || '(пусто)'}`));\n    else resolve(stdout);\n  });\n});\n\n// Уже расшифровано? Берём из чекпоинта, не тратим квоту\nif (fs.existsSync(outFile)) {\n  const saved = JSON.parse(fs.readFileSync(outFile, 'utf8'));\n  return [{ json: { transcript: saved.transcript, segmentsCount: 1 } }];\n}\n\nconst sysPrompt = 'Ты — профессиональный транскрибатор. Сделай дословную стенограмму аудиофайла. Не сокращай, не перефразируй. Неразборчивые места помечай как [неразборчиво]. Возвращай только текст, без заголовков и пояснений.';\n\nconst askGiga = async (userContent, maxTokens) => {\n  const body = JSON.stringify({\n    model: 'GigaChat-2-Pro',\n    max_tokens: maxTokens,\n    temperature: 0.1,\n    messages: [\n      { role: 'system', content: sysPrompt },\n      { role: 'user', content: userContent, attachments: [fileId] }\n    ]\n  });\n  fs.writeFileSync(bodyFile, body, 'utf8');\n  const cmd = `curl -sS -k -X POST \"https://api.giga.chat/v1/chat/completions\" -H \"Authorization: Bearer ${token}\" -H \"Content-Type: application/json\" -d @\"${bodyFile}\" -o \"${respFile}\"`;\n  for (let attempt = 1; attempt <= 3; attempt++) {\n    try {\n      await run(cmd);\n      const parsed = JSON.parse(fs.readFileSync(respFile, 'utf8'));\n      if (parsed.choices) {\n        return { text: parsed.choices[0].message.content, finish: parsed.choices[0].finish_reason };\n      }\n      if (parsed.status === 429) { await sleep(120000); continue; }\n      throw new Error('Ошибка API: ' + JSON.stringify(parsed).slice(0, 300));\n    } catch (e) {\n      if (attempt === 3) throw e;\n      await sleep(120000);\n    }\n  }\n  throw new Error('Запрос не удался после 3 попыток');\n};\n\n// Основной запрос: потолок выхода поднят с 8192 до 32768\nawait sleep(90000);\nconst first = await askGiga('Сделай стенограмму приложенного аудио целиком.', 32768);\nlet transcript = first.text;\n\n// Если модель снова упёрлась в лимит — добираем финал отдельным запросом\nif (first.finish === 'length') {\n  await sleep(90000);\n  const anchor = transcript.slice(-300).trim(); // последние слова — точка опоры для модели\n  const tail = await askGiga(\n    `Запись продолжается дальше указанного места. Дослушай аудио до конца и выпиши дословно только финальную часть — последние 2–3 минуты разговора. Начни сразу после слов: «${anchor}» Не повторяй уже написанное.`,\n    8192\n  );\n  let tailText = tail.text.trim();\n  // Убираем дубль якорной фразы, если модель её всё же повторила\n  if (anchor.length > 50 && tailText.toLowerCase().startsWith(anchor.toLowerCase())) {\n    tailText = tailText.slice(anchor.length).trim();\n  }\n  transcript = transcript + '\\n' + tailText;\n}\n\nfs.writeFileSync(outFile, JSON.stringify({ transcript }), 'utf8');\nreturn [{ json: { transcript, segmentsCount: 1, wasExtended: first.finish === 'length' } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        416
+      ],
+      "id": "ca93066c-be15-4642-897c-fe5bcf8c63da",
+      "name": "Расшифровать аудио"
+    },
+    {
+      "parameters": {
+        "jsCode": "const { exec } = require('child_process');\nconst fs = require('fs');\nconst path = require('path');\n\nconst token = $('Получить токен GigaChat').first().json.access_token;\nconst audioPaths = $('Извлечь аудио').first().json.audioPaths;\n\nconst dir = 'C:\\\\n8n_ai_tools\\\\ba_video_analyzer\\\\n8n_segments';\nconst fullMp3 = path.join(dir, 'full_audio.mp3');\nconst listFile = path.join(dir, 'concat_list.txt');\nconst respFile = path.join(dir, 'upload_response.json');\n\nconst sleep = (ms) => new Promise((r) => setTimeout(r, ms));\nconst run = (cmd) => new Promise((resolve, reject) => {\n  exec(cmd, { windowsHide: true, encoding: 'utf8', maxBuffer: 10 * 1024 * 1024 }, (err, stdout, stderr) => {\n    if (err) reject(new Error(`Команда упала (код ${err.code}). stderr: ${stderr || '(пусто)'}`));\n    else resolve(stdout);\n  });\n});\n\n// 1. Склеиваем сегменты в одну дорожку: mp3, моно, 16 кГц, 64 кбит/с\nconst list = audioPaths.map(p => `file '${p.replace(/\\\\/g, '/')}'`).join('\\n');\nfs.writeFileSync(listFile, list, 'utf8');\nawait run(`ffmpeg -y -f concat -safe 0 -i \"${listFile}\" -vn -ac 1 -ar 16000 -b:a 64k \"${fullMp3}\"`);\n\nconst sizeMb = fs.statSync(fullMp3).size / (1024 * 1024);\nif (sizeMb > 33) {\n  throw new Error(`Полная дорожка ${sizeMb.toFixed(1)} МБ — выше лимита 35 МБ. Нужно урезать битрейт.`);\n}\n\n// 2. Пауза 30 секунд после получения токена, затем загрузка одним файлом\nawait sleep(30000);\nlet ok = false;\nfor (let attempt = 1; attempt <= 3 && !ok; attempt++) {\n  try {\n    await run(`curl -sS -k -X POST \"https://api.giga.chat/v1/files\" -H \"Authorization: Bearer ${token}\" -F \"file=@${fullMp3};type=audio/mpeg\" -F \"purpose=general\" -o \"${respFile}\"`);\n    ok = true;\n  } catch (e) {\n    if (attempt === 3) throw e;\n    await sleep(60000);\n  }\n}\n\nconst parsed = JSON.parse(fs.readFileSync(respFile, 'utf8'));\nif (parsed.status === 429) throw new Error('429 при загрузке — подождите пару минут и запустите Execute workflow снова');\nif (!parsed.id) throw new Error('Сервер не вернул id: ' + JSON.stringify(parsed).slice(0, 300));\n\nreturn [{ json: { fileId: parsed.id, segment: 1, sizeMb: Math.round(sizeMb) } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1120,
+        208
+      ],
+      "id": "e848b12d-4be3-46be-9748-b2818b2627ea",
+      "name": "Загрузить аудио"
+    },
+    {
+      "parameters": {
+        "jsCode": "const ExcelJS = require('exceljs');\nconst fs = require('fs');\nconst path = require('path');\n\n// Папка с шаблоном — остаётся прежней\nconst templateDir = 'C:\\\\n8n_ai_tools\\\\ba_video_analyzer';\n\n// Папка для готовых файлов — новая\nconst outDir = 'C:\\\\n8n_ai_tools\\\\ba_video_analyzer\\\\n8n_sipoc_aradok';\n\n// Создаём папку для выгрузки, если её ещё нет\nfs.mkdirSync(outDir, { recursive: true });\n\nconst templatePath = path.join(templateDir, '20261206_SI(P)OC+(P)ARADOK.xlsx');\nif (!fs.existsSync(templatePath)) {\n  throw new Error('Шаблон не найден: ' + templatePath);\n}\n\n// Имя файла: ГГГГММДД_ЧЧММ_SIPOC_ARADOK\nconst d = new Date();\nconst dateStr = d.getFullYear()\n  + String(d.getMonth() + 1).padStart(2, '0')\n  + String(d.getDate()).padStart(2, '0')\n  + '_' + String(d.getHours()).padStart(2, '0')\n  + String(d.getMinutes()).padStart(2, '0');\nconst outFile = path.join(outDir, `${dateStr}_SIPOC_ARADOK.xlsx`);\n\n// Шаги — из «Подготовить уточнение» (парсились там)\nconst prep = $('Подготовить уточнение').first().json;\nconst steps = prep.steps_parsed || [];\nconst fallbackName = prep.fallback_name || '';\n\n// Наименование — из «Уточнить наименование», с откатом на первое\nlet processName = fallbackName;\ntry {\n  const refResp = $('Уточнить наименование').first().json;\n  if (refResp && refResp.choices && refResp.choices[0]) {\n    let raw = refResp.choices[0].message.content.trim();\n    const fence = raw.match(/```(?:json)?\\s*([\\s\\S]*?)```/);\n    if (fence) raw = fence[1].trim();\n    const parsed = JSON.parse(raw);\n    const refined = (parsed.process_name || '').trim();\n    if (refined) processName = refined;\n  }\n} catch (e) {\n  // второй вызов не ответил валидным JSON — оставляем название первого вызова\n}\n\nif (!Array.isArray(steps) || steps.length === 0) {\n  throw new Error('Пустой массив шагов. Проверьте ответ «Анализировать интервью»');\n}\nif (!processName) {\n  throw new Error('Не удалось определить наименование процесса');\n}\n\n// Открываем шаблон — всё оформление берём из него\nconst wb = new ExcelJS.Workbook();\nawait wb.xlsx.readFile(templatePath);\nconst ws = wb.getWorksheet('SI(P)OC+(P)ARADOK');\nif (!ws) throw new Error('В шаблоне нет листа SI(P)OC+(P)ARADOK');\n\n// Наименование процесса — в объединённую ячейку E2:G2\nws.getCell('E2').value = processName;\n\nconst FIRST_ROW = 6;\nconst TEMPLATE_ROWS = 12;\nconst DATA_HEIGHT = 78.9;\n\nconst cols = ['B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'L', 'M'];\nconst fields = [null, 's', 'i', 'p', 'o', 'c', 'a', 'r', 'artifact', 'd', 'o_owner', 'k'];\n\nsteps.forEach((step, idx) => {\n  const rowNum = FIRST_ROW + idx;\n  const row = ws.getRow(rowNum);\n  row.height = DATA_HEIGHT;\n  cols.forEach((col, j) => {\n    const cell = row.getCell(col);\n    const src = ws.getRow(FIRST_ROW).getCell(col);\n    cell.style = JSON.parse(JSON.stringify(src.style));\n    if (col === 'B') {\n      cell.value = { formula: `ROW(B${rowNum})-(COUNTA($B$1:$B$5)+(COUNTBLANK($B$1:$B$5)))` };\n    } else {\n      const f = fields[j];\n      cell.value = (f && step[f] !== undefined) ? String(step[f]) : '';\n    }\n  });\n});\n\nif (steps.length < TEMPLATE_ROWS) {\n  ws.spliceRows(FIRST_ROW + steps.length, TEMPLATE_ROWS - steps.length);\n}\n\nawait wb.xlsx.writeFile(outFile);\n\nreturn [{\n  json: {\n    file: outFile,\n    process_name: processName,\n    stepsCount: steps.length,\n    sizeKb: Math.round(fs.statSync(outFile).size / 1024)\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1120,
+        624
+      ],
+      "id": "ad24d046-5cfc-4b34-b72f-72da3144bc04",
+      "name": "Собрать Excel"
+    },
+    {
+      "parameters": {
+        "jsCode": "const fs = require('fs');\nconst path = require('path');\n\nconst kdir = 'C:\\\\n8n_ai_tools\\\\ba_video_analyzer\\\\n8n_knowledge\\\\process_models';\nconst topPath = path.join(kdir, 'catalog_processes_top.txt');\nconst branchesPath = path.join(kdir, 'catalog_branches.json');\n\nif (!fs.existsSync(topPath) || !fs.existsSync(branchesPath)) {\n  throw new Error('Файлы каталога не найдены в ' + kdir);\n}\n\nconst catalogTop = fs.readFileSync(topPath, 'utf-8');\nconst branches = JSON.parse(fs.readFileSync(branchesPath, 'utf-8'));\n\nreturn [{ json: { catalog_top: catalogTop, branches } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1120,
+        416
+      ],
+      "id": "bb7cb5f6-3a84-4fbb-a334-294af0c93a7e",
+      "name": "Загрузить каталог"
+    },
+    {
+      "parameters": {
+        "jsCode": "const resp = $('Анализировать интервью').first().json;\nlet raw = resp.choices[0].message.content.trim();\nconst fence = raw.match(/```(?:json)?\\s*([\\s\\S]*?)```/);\nif (fence) raw = fence[1].trim();\n\nlet parsed;\ntry {\n  parsed = JSON.parse(raw);\n} catch (e) {\n  throw new Error('Первый вызов вернул не JSON. Начало ответа: ' + raw.slice(0, 300));\n}\n\nconst steps = Array.isArray(parsed.steps) ? parsed.steps : [];\nconst fallbackName = (parsed.process_name || '').trim();\nconst modelName = (parsed.model || '').trim();\n\nconst branches = $('Загрузить каталог').first().json.branches;\n\n// ищем ветку по коду из наименования\nconst m = fallbackName.match(/[АA]\\d+(?:\\.\\d+)*/);\nlet branchKey = null;\nif (m) {\n  const code = m[0].replace('A', 'А');\n  const candidates = Object.keys(branches).filter(k => k.endsWith('|' + code));\n  if (candidates.length === 1) {\n    branchKey = candidates[0];\n  } else if (candidates.length > 1) {\n    branchKey = candidates.find(k => k.startsWith(modelName + '|')) || candidates[0];\n  }\n}\n\nconst branch = branchKey ? branches[branchKey] : '';\n\nlet refinePrompt;\nif (branch) {\n  refinePrompt =\n    'Ты — опытный бизнес-аналитик. Интервью с сотрудником описывает процесс, который на предыдущем шаге отнесён к процессу верхнего уровня «' + fallbackName + '».\\n\\n' +\n    'Ниже — фрагмент типовой бизнес-модели: подпроцессы выбранного процесса на уровнях А.х и А.х.у. Выбери из списка НАИБОЛЕЕ ТОЧНЫЙ подпроцесс, соответствующий содержанию интервью. Можно выбрать подпроцесс любого уровня, включая самый глубокий (А.х.у) — или сам процесс верхнего уровня «' + fallbackName + '», если ничего глубже не подходит.\\n\\n' +\n    'Верни наименование строго в том виде, как в списке, вместе с кодом. Не переформулируй, не сокращай, не придумывай новые.\\n\\n' +\n    'Фрагмент модели:\\n' + branch + '\\n\\n' +\n    'Ответ — строго один JSON-объект, без markdown и пояснений:\\n' +\n    '{\"process_name\": \"<код и наименование из списка>\"}';\n} else {\n  refinePrompt = 'Верни строго один JSON-объект, без markdown и пояснений: {\"process_name\": \"' + fallbackName + '\"}';\n}\n\nreturn [{ json: { refine_prompt: refinePrompt, fallback_name: fallbackName, steps_parsed: steps } }];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        672,
+        624
+      ],
+      "id": "bd6bbceb-1802-4dfe-ac3d-80f5baf1f7f3",
+      "name": "Подготовить уточнение"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.giga.chat/v1/chat/completions",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $('Получить токен GigaChat').item.json.access_token }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({\n  model: \"GigaChat-2-Pro\",\n  max_tokens: 8192,\n  temperature: 0.2,\n  messages: [\n    {\n      role: \"system\",\n      content: \"Ты — опытный бизнес-аналитик. Твоя задача — выбрать наименование процесса из предложенного фрагмента типовой бизнес-модели. Верни наименование строго в том виде, как в списке, вместе с кодом. Не переформулируй, не сокращай, не придумывай новые. Отвечай строго одним JSON-объектом вида {\\\"process_name\\\": \\\"<код и наименование>\\\"}, без markdown и пояснений.\"\n    },\n    {\n      role: \"user\",\n      content: $('Подготовить уточнение').first().json.refine_prompt\n    }\n  ]\n}) }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        896,
+        624
+      ],
+      "id": "0005a0a6-ddbe-4ba3-9d67-75ac9305a938",
+      "name": "Уточнить наименование"
+    },
+    {
+      "parameters": {
+        "url": "https://cloud-api.yandex.net/v1/disk/resources/upload",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "path",
+              "value": "=disk:/03. Кейсы/03.1. Автоматизация n8n/03.1.1. Бизнес-аналитик/03.1.1.0. SI(P)OC+(P)ARADOK/{{ $('Собрать Excel').first().json.file.split('\\\\').pop() }}"
+            },
+            {
+              "name": "overwrite",
+              "value": "true"
+            }
+          ]
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=OAuth {{ $env.YANDEX_DISK_TOKEN }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        224,
+        848
+      ],
+      "id": "e7063f20-1ec4-41c7-8ff1-19c610c35405",
+      "name": "Диск: ссылка загрузки"
+    },
+    {
+      "parameters": {
+        "method": "PUT",
+        "url": "={{ $('Диск: ссылка загрузки').first().json.href }}",
+        "sendBody": true,
+        "contentType": "binaryData",
+        "inputDataFieldName": "data",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        672,
+        848
+      ],
+      "id": "8bebbac7-f686-4855-94e9-77d1ff2c6996",
+      "name": "Диск: загрузить файл"
+    },
+    {
+      "parameters": {
+        "fileSelector": "={{ $('Собрать Excel').first().json.file }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.readWriteFile",
+      "typeVersion": 1.1,
+      "position": [
+        448,
+        848
+      ],
+      "id": "0b1c4d9c-32ed-4a54-b7e8-639368130987",
+      "name": "Прочитать Excel-файл 2"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Скачать видео": {
+      "main": [
+        [
+          {
+            "node": "Сохранить видео",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Сохранить видео": {
+      "main": [
+        [
+          {
+            "node": "Извлечь аудио",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Извлечь аудио": {
+      "main": [
+        [
+          {
+            "node": "Прочитать аудио",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Принять форму": {
+      "main": [
+        [
+          {
+            "node": "Подготовить данные",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Сформировать ссылку": {
+      "main": [
+        [
+          {
+            "node": "Скачать видео",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Получить метаданные": {
+      "main": [
+        [
+          {
+            "node": "Сформировать ссылку",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Прочитать аудио": {
+      "main": [
+        [
+          {
+            "node": "Получить токен GigaChat",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Получить токен GigaChat": {
+      "main": [
+        [
+          {
+            "node": "Загрузить аудио",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Подготовить данные": {
+      "main": [
+        [
+          {
+            "node": "Получить метаданные",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Сформировать текст": {
+      "main": [
+        [
+          {
+            "node": "Сохранить стенограмму",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Подготовить текст": {
+      "main": [
+        [
+          {
+            "node": "Сформировать текст",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Сохранить стенограмму": {
+      "main": [
+        [
+          {
+            "node": "Загрузить каталог",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Задать промпт": {
+      "main": [
+        [
+          {
+            "node": "Анализировать интервью",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Расшифровать аудио": {
+      "main": [
+        [
+          {
+            "node": "Подготовить текст",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Загрузить аудио": {
+      "main": [
+        [
+          {
+            "node": "Расшифровать аудио",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Анализировать интервью": {
+      "main": [
+        [
+          {
+            "node": "Подготовить уточнение",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Загрузить каталог": {
+      "main": [
+        [
+          {
+            "node": "Задать промпт",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Подготовить уточнение": {
+      "main": [
+        [
+          {
+            "node": "Уточнить наименование",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Уточнить наименование": {
+      "main": [
+        [
+          {
+            "node": "Собрать Excel",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Собрать Excel": {
+      "main": [
+        [
+          {
+            "node": "Диск: ссылка загрузки",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Диск: ссылка загрузки": {
+      "main": [
+        [
+          {
+            "node": "Прочитать Excel-файл 2",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Прочитать Excel-файл 2": {
+      "main": [
+        [
+          {
+            "node": "Диск: загрузить файл",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": false
+  },
+  "versionId": "4f72a89e-3528-4e84-a067-2b5fb43feda9",
+  "meta": {
+    "instanceId": "f375887da97bac09380fb002c4d174f4d3a2fac4f3085d75d2de0826a54b5c43"
+  },
+  "nodeGroups": [],
+  "id": "B5ErBBHqGB2CCmSu",
+  "tags": []
+}
