@@ -3,7 +3,7 @@
 
 # Видео-интервью → SIPOC+ARADOK (n8n)
 
-<img width="720" height="393" alt="n8n-video-sipoc(1)" src="https://github.com/user-attachments/assets/4f3dba81-e6f0-4d9a-8f53-16107a1fff85" />
+<img width="789" height="393" alt="n8n-video-sipoc(1)" src="https://github.com/user-attachments/assets/4f3dba81-e6f0-4d9a-8f53-16107a1fff85" />
 
 ИИ-агент для описания бизнес-процессов: на вход получает ссылку на
 видеозапись интервью, транскрибирует её, GigaChat разбирает ход
